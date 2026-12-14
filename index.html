@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Duskcreel — a tiny dusk fishing game</title>
+<meta name="description" content="Duskcreel is a small, dependency-free browser fishing game: charge your cast, time the bite, manage line tension, fill the collection log, and upgrade your tackle.">
+<style>
+  :root{
+    --ink:#f4ead8; --muted:#cbbfa9; --panel:rgba(24,20,38,.82); --panel2:rgba(38,31,58,.9);
+    --accent:#ffb35c; --accent2:#7fe3c0; --danger:#ff6b6b; --line:rgba(244,234,216,.18);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:Georgia,'Times New Roman',serif; color:var(--ink); min-height:100vh;
+    background:linear-gradient(180deg,#1b1633 0%,#3a2a55 42%,#8a4a63 68%,#e08a5a 100%);
+  }
+  header{max-width:1080px;margin:0 auto;padding:22px 18px 8px;display:flex;flex-wrap:wrap;gap:12px;align-items:baseline;justify-content:space-between}
+  h1{margin:0;font-size:clamp(30px,5vw,46px);letter-spacing:.04em;font-weight:600}
+  h1 .creel{color:var(--accent)}
+  .tagline{color:var(--muted);font-style:italic;margin-top:2px}
+  .purse{font-size:18px;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:7px 16px}
+  main{max-width:1080px;margin:0 auto;padding:10px 18px 34px}
+  .spots{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 12px}
+  .spot{
+    font:inherit;cursor:pointer;color:var(--ink);background:var(--panel);border:1px solid var(--line);
+    border-radius:999px;padding:8px 16px;transition:transform .12s,background .12s,border-color .12s;
+  }
+  .spot:hover{transform:translateY(-1px)}
+  .spot.active{background:var(--accent);color:#2a1c10;border-color:var(--accent);font-weight:700}
+  .spot small{opacity:.75;font-size:12px;margin-left:6px}
+  .stage{position:relative;border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+  canvas{display:block;width:100%;height:auto;background:#2b2350;touch-action:none;cursor:pointer}
+  .hud{
+    position:absolute;left:14px;top:12px;right:14px;display:flex;justify-content:space-between;gap:10px;pointer-events:none;
+    text-shadow:0 1px 8px rgba(0,0,0,.7);font-size:15px;
+  }
+  .message{
+    position:absolute;left:50%;bottom:18px;transform:translateX(-50%);max-width:92%;text-align:center;
+    background:rgba(18,14,32,.78);border:1px solid var(--line);border-radius:14px;padding:10px 18px;font-size:17px;line-height:1.45;
+  }
+  .message b{color:var(--accent)}
+  .meters{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+  @media(max-width:640px){.meters{grid-template-columns:1fr}}
+  .meter{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 14px}
+  .meter label{display:flex;justify-content:space-between;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:7px}
+  .bar{height:14px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+  .fill{height:100%;width:0%;border-radius:999px;transition:width .05s linear}
+  #powerFill{background:linear-gradient(90deg,#7fe3c0,#ffb35c,#ff6b6b)}
+  #tensionFill{background:linear-gradient(90deg,#7fe3c0,#ffd35c 62%,#ff6b6b 88%)}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px;align-items:center}
+  .btn{
+    font:inherit;font-size:17px;cursor:pointer;border-radius:999px;padding:12px 26px;border:1px solid var(--accent);
+    background:var(--accent);color:#2a1c10;font-weight:700;user-select:none;-webkit-user-select:none;touch-action:none;
+  }
+  .btn:active{transform:scale(.97)}
+  .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line);font-weight:400}
+  .hint{color:var(--muted);font-size:14px}
+  .grid{display:grid;grid-template-columns:1.25fr 1fr;gap:16px;margin-top:20px}
+  @media(max-width:820px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px}
+  .card h2{margin:0 0 4px;font-size:22px;font-weight:600}
+  .card p.sub{margin:0 0 14px;color:var(--muted);font-size:14px;font-style:italic}
+  .log{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .fish{border:1px solid var(--line);border-radius:14px;padding:12px;background:var(--panel2)}
+  .fish .emoji{font-size:28px;line-height:1}
+  .fish .name{font-weight:700;margin-top:6px}
+  .fish .meta{color:var(--muted);font-size:13px;line-height:1.5}
+  .fish.locked{opacity:.45}
+  .fish.locked .emoji{filter:grayscale(1)}
+  .shop-item{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line)}
+  .shop-item:last-child{border-bottom:none}
+  .shop-item .name{font-weight:700}
+  .shop-item .desc{color:var(--muted);font-size:14px;line-height:1.45}
+  .buy{font:inherit;cursor:pointer;white-space:nowrap;border-radius:999px;padding:8px 16px;border:1px solid var(--accent2);background:transparent;color:var(--accent2)}
+  .buy:hover:not(:disabled){background:rgba(127,227,192,.14)}
+  .buy:disabled{opacity:.4;cursor:default}
+  footer{max-width:1080px;margin:0 auto;padding:0 18px 30px;color:var(--muted);font-size:14px;line-height:1.7}
+  kbd{background:rgba(255,255,255,.14);border:1px solid var(--line);border-bottom-width:2px;border-radius:6px;padding:1px 7px;font-family:inherit}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Dusk<span class="creel">creel</span></h1>
+    <div class="tagline">Cast into the last light. Bring something home in the creel.</div>
+  </div>
+  <div class="purse" title="Coins earned by selling your catch">🪙 <span id="coins">0</span> coins</div>
+</header>
+
+<main>
+  <nav class="spots" id="spots" aria-label="Fishing spots"></nav>
+
+  <section class="stage">
+    <canvas id="scene" width="960" height="520" aria-label="Fishing scene"></canvas>
+    <div class="hud">
+      <div id="spotName"></div>
+      <div id="caughtToday"></div>
+    </div>
+    <div class="message" id="message"></div>
+  </section>
+
+  <section class="meters" aria-label="Cast power and line tension">
+    <div class="meter">
+      <label><span>Cast power</span><span id="powerPct">0%</span></label>
+      <div class="bar"><div class="fill" id="powerFill"></div></div>
+    </div>
+    <div class="meter">
+      <label><span>Line tension</span><span id="tensionPct">0%</span></label>
+      <div class="bar"><div class="fill" id="tensionFill"></div></div>
+    </div>
+  </section>
+
+  <section class="controls">
+    <button class="btn" id="actionBtn">Hold to charge cast</button>
+    <button class="btn ghost" id="resetBtn" title="Clear coins, collection and upgrades">Reset save</button>
+    <span class="hint">Hold <kbd>Space</kbd> or press-and-hold the button / water. Release to cast, tap again the moment a fish bites, then hold to reel — but ease off when tension runs red.</span>
+  </section>
+
+  <section class="grid">
+    <article class="card">
+      <h2>Collection log</h2>
+      <p class="sub" id="logSummary"></p>
+      <div class="log" id="log"></div>
+    </article>
+    <article class="card">
+      <h2>Tackle shop</h2>
+      <p class="sub">Sell every catch automatically for coins, then spend them here. Upgrades are permanent.</p>
+      <div id="shop"></div>
+    </article>
+  </section>
+</main>
+
+<footer>
+  Four spots, twelve species, one sunset that never quite ends. Progress is saved in your browser
+  (<code>localStorage</code>); no account, no network, no dependencies — just open this file and fish.
+</footer>
+
+<script>
+'use strict';
+/* ============================================================
+   Duskcreel — a tiny, dependency-free dusk fishing game.
+   State machine: idle -> charging -> casting -> waiting
+                  -> bite -> fighting -> caught / escaped
+   ============================================================ */
+
+// ---------- Data ----------
+const SPOTS = [
+  { id:'dock',  name:'Old Dock',      depth:'shallow', tint:'#e08a5a', blurb:'Perch and dace in the reeds' },
+  { id:'reed',  name:'Reed Bend',     depth:'mid',     tint:'#c96f7b', blurb:'Tench drift through the stems' },
+  { id:'deep',  name:'The Deep Pool', depth:'deep',    tint:'#7a5a9e', blurb:'Something heavy turns below' },
+  { id:'falls', name:'Falls Run',     depth:'fast',    tint:'#5a8ab0', blurb:'Trout hold in the white water' },
+];
+
+// weight: relative bite chance; strength: fight power; value: base coins.
+const FISH = [
+  { id:'dace',     name:'Common Dace',   emoji:'🐟', spots:['dock','reed'],          weight:26, strength:0.55, value:4,  min:0.08, max:0.35 },
+  { id:'perch',    name:'Dusk Perch',    emoji:'🐠', spots:['dock','reed'],          weight:22, strength:0.75, value:7,  min:0.15, max:0.60 },
+  { id:'roach',    name:'Silver Roach',  emoji:'🐟', spots:['dock','falls'],         weight:18, strength:0.65, value:6,  min:0.12, max:0.45 },
+  { id:'tench',    name:'Reed Tench',    emoji:'🐡', spots:['reed','deep'],          weight:14, strength:1.05, value:14, min:0.40, max:1.60 },
+  { id:'trout',    name:'Falls Trout',   emoji:'🐟', spots:['falls'],                weight:15, strength:1.15, value:16, min:0.30, max:1.40 },
+  { id:'pike',     name:'Amber Pike',    emoji:'🦈', spots:['reed','deep'],          weight:9,  strength:1.55, value:28, min:1.20, max:4.50 },
+  { id:'catfish',  name:'Mud Catfish',   emoji:'🐠', spots:['deep'],                 weight:10, strength:1.45, value:26, min:1.50, max:6.00 },
+  { id:'koi',      name:'Lantern Koi',   emoji:'🎏', spots:['dock','deep'],          weight:5,  strength:1.25, value:45, min:0.80, max:3.20 },
+  { id:'eel',      name:'Glass Eel',     emoji:'🐍', spots:['deep','falls'],         weight:7,  strength:1.35, value:34, min:0.50, max:2.20 },
+  { id:'salmon',   name:'Ember Salmon',  emoji:'🐟', spots:['falls','deep'],         weight:6,  strength:1.80, value:52, min:1.80, max:6.50 },
+  { id:'sturgeon', name:'Old Sturgeon',  emoji:'🦕', spots:['deep'],                 weight:3,  strength:2.30, value:95, min:5.00, max:18.0 },
+  { id:'moonfish', name:'Moonfish',      emoji:'🌙', spots:['dock','reed','deep','falls'], weight:2, strength:1.60, value:120, min:0.60, max:2.40 },
+];
+
+const UPGRADES = [
+  { id:'rod',  name:'Bamboo Rod → Carbon Rod', desc:'Reel in 35% faster during a fight.',        cost:60,  apply:s=>{ s.reelRate *= 1.35; } },
+  { id:'line', name:'Braided Line',            desc:'Line tolerates 30% more tension.',           cost:80,  apply:s=>{ s.tensionLimit *= 1.30; } },
+  { id:'bait', name:'Glow Bait',               desc:'Fish bite sooner; rare fish bite more often.', cost:100, apply:s=>{ s.biteSpeed *= 0.65; s.rareBoost = 1.8; } },
+  { id:'reel', name:'Smooth Reel',             desc:'Tension builds 30% more slowly while reeling.', cost:140, apply:s=>{ s.tensionRate *= 0.70; } },
+];
+
+// ---------- Save ----------
+const SAVE_KEY = 'duskcreel-save-v1';
+function freshSave(){
+  return { coins:0, caught:{}, upgrades:[], totalCaught:0,
+           reelRate:1, tensionLimit:100, tensionRate:1, biteSpeed:1, rareBoost:1 };
+}
+let save = freshSave();
+try {
+  const raw = localStorage.getItem(SAVE_KEY);
+  if (raw) save = Object.assign(freshSave(), JSON.parse(raw));
+} catch (e) { /* private mode etc. — play unsaved */ }
+function persist(){
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {}
+}
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const canvas = $('scene'), ctx = canvas.getContext('2d');
+const els = {
+  spots:$('spots'), coins:$('coins'), message:$('message'), spotName:$('spotName'),
+  caughtToday:$('caughtToday'), powerFill:$('powerFill'), powerPct:$('powerPct'),
+  tensionFill:$('tensionFill'), tensionPct:$('tensionPct'),
+  action:$('actionBtn'), log:$('log'), logSummary:$('logSummary'), shop:$('shop'),
+};
+
+// ---------- Game state ----------
+const game = {
+  phase:'idle',          // idle | charging | casting | waiting | bite | fighting
+  spot:SPOTS[0],
+  power:0, powerDir:1,   // charge meter oscillates 0..100
+  bobber:{ x:0, y:0, tx:0, ty:0, t:0 },
+  biteAt:0, biteEnds:0, nibbleAt:0,
+  fish:null, fishKg:0,
+  distance:0,            // metres of line still out during a fight
+  tension:0, surging:false, surgeUntil:0, nextSurge:0,
+  holding:false, ripples:[], stars:[],
+};
+for (let i=0;i<70;i++) game.stars.push({ x:Math.random(), y:Math.random()*0.42, r:Math.random()*1.4+0.4, tw:Math.random()*6.28 });
+
+const rand = (a,b)=>a+Math.random()*(b-a);
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+
+function say(html){ els.message.innerHTML = html; }
+function setAction(label){ els.action.textContent = label; }
+
+// ---------- Spots / log / shop rendering ----------
+function renderSpots(){
+  els.spots.innerHTML = '';
+  for (const spot of SPOTS){
+    const b = document.createElement('button');
+    b.className = 'spot' + (spot.id===game.spot.id ? ' active' : '');
+    b.innerHTML = spot.name + '<small>' + spot.blurb + '</small>';
+    b.addEventListener('click', ()=>{
+      if (game.phase!=='idle') { say('Finish this cast first — the fish can wait, the line cannot.'); return; }
+      game.spot = spot; renderSpots(); updateHud();
+      say('You settle in at <b>' + spot.name + '</b>. ' + spot.blurb + '. Hold to charge your cast.');
+    });
+    els.spots.appendChild(b);
+  }
+}
+function renderLog(){
+  const found = FISH.filter(f=>save.caught[f.id]).length;
+  els.logSummary.textContent = found + ' of ' + FISH.length + ' species in the creel · ' + save.totalCaught + ' fish caught all time.';
+  els.log.innerHTML = '';
+  for (const f of FISH){
+    const c = save.caught[f.id];
+    const div = document.createElement('div');
+    div.className = 'fish' + (c ? '' : ' locked');
+    div.innerHTML =
+      '<div class="emoji">' + (c ? f.emoji : '❔') + '</div>' +
+      '<div class="name">' + (c ? f.name : 'Unknown') + '</div>' +
+      '<div class="meta">' + (c
+        ? 'Caught ×' + c.count + '<br>Best ' + c.best.toFixed(2) + ' kg'
+        : 'Lives at: ' + f.spots.map(id=>SPOTS.find(s=>s.id===id).name).join(', ')) +
+      '</div>';
+    els.log.appendChild(div);
+  }
+}
+function renderShop(){
+  els.shop.innerHTML = '';
+  for (const up of UPGRADES){
+    const owned = save.upgrades.includes(up.id);
+    const row = document.createElement('div');
+    row.className = 'shop-item';
+    row.innerHTML = '<div><div class="name">' + up.name + '</div><div class="desc">' + up.desc + '</div></div>';
+    const b = document.createElement('button');
+    b.className = 'buy';
+    b.textContent = owned ? 'Owned ✓' : 'Buy · ' + up.cost + ' 🪙';
+    b.disabled = owned || save.coins < up.cost;
+    b.addEventListener('click', ()=>{
+      if (save.coins < up.cost || save.upgrades.includes(up.id)) return;
+      save.coins -= up.cost; save.upgrades.push(up.id); up.apply(save);
+      persist(); renderShop(); updateHud();
+      say('<b>' + up.name + '</b> is yours. The dusk feels a little more generous already.');
+    });
+    row.appendChild(b);
+    els.shop.appendChild(row);
+  }
+}
+function updateHud(){
+  els.coins.textContent = save.coins;
+  els.spotName.textContent = '📍 ' + game.spot.name;
+  els.caughtToday.textContent = '🎣 ' + save.totalCaught + ' caught';
+  els.powerFill.style.width = game.power + '%';
+  els.powerPct.textContent = Math.round(game.power) + '%';
+  const t = clamp(game.tension / save.tensionLimit * 100, 0, 100);
+  els.tensionFill.style.width = t + '%';
+  els.tensionPct.textContent = Math.round(t) + '%';
+}
+
+// ---------- Core loop ----------
+function pickFish(){
+  const pool = FISH.filter(f=>f.spots.includes(game.spot.id));
+  let total = 0;
+  const weights = pool.map(f=>{
+    const w = f.weight * (f.weight <= 6 ? save.rareBoost : 1);
+    total += w; return w;
+  });
+  let roll = Math.random() * total;
+  for (let i=0;i<pool.length;i++){ roll -= weights[i]; if (roll <= 0) return pool[i]; }
+  return pool[pool.length-1];
+}
+
+function pressStart(){
+  if (game.holding) return;
+  game.holding = true;
+  if (game.phase === 'idle'){
+    game.phase = 'charging'; game.power = 0; game.powerDir = 1;
+    setAction('Release to cast!');
+    say('Charging… release at the sweet spot. Full power reaches deeper, rarer water.');
+  } else if (game.phase === 'bite'){
+    hookFish();
+  }
+  // during 'fighting', holding simply reels (handled in tick)
+}
+function pressEnd(){
+  if (!game.holding) return;
+  game.holding = false;
+  if (game.phase === 'charging') castLine();
+}
+
+function castLine(){
+  const W = canvas.width, H = canvas.height;
+  const reach = 0.38 + (game.power/100) * 0.52;           // fraction of width
+  game.bobber = { x:W*0.16, y:H*0.52, tx:W*reach, ty:H*rand(0.66,0.78), t:0 };
+  game.phase = 'casting';
+  setAction('Casting…');
+  say(game.power > 85 ? 'A mighty cast! The bobber vanishes toward the deep.' :
+      game.power > 45 ? 'A clean cast, right over the holding water.' :
+                        'A gentle plop close to the bank. Small fish, maybe.');
+}
+function landBobber(){
+  game.phase = 'waiting';
+  const now = performance.now();
+  game.biteAt = now + rand(1800, 5200) * save.biteSpeed;
+  game.nibbleAt = now + rand(700, 1600);
+  setAction('Waiting for a bite…');
+  addRipple(game.bobber.tx, game.bobber.ty, 26);
+}
+function startBite(){
+  game.phase = 'bite';
+  game.fish = pickFish();
+  game.biteEnds = performance.now() + rand(650, 950);     // reaction window
+  setAction('STRIKE! Tap now!');
+  say('💥 <b>A bite!</b> Strike now before it spits the hook!');
+  addRipple(game.bobber.tx, game.bobber.ty, 44);
+}
+function missBite(){
+  game.phase = 'idle'; game.fish = null; game.power = 0;
+  setAction('Hold to charge cast');
+  say('Too slow — the bobber settles, smug and empty. Cast again.');
+  updateHud();
+}
+function hookFish(){
+  const f = game.fish;
+  game.fishKg = rand(f.min, f.max);
+  game.distance = 14 + game.power * 0.22;                 // metres to reel in
+  game.tension = 18;
+  game.phase = 'fighting';
+  game.nextSurge = performance.now() + rand(900, 2000);
+  game.surging = false;
+  setAction('Hold to reel · release to ease tension');
+  say('Hooked! Something <b>' + (f.strength>1.5?'heavy':f.strength>1?'strong':'lively') +
+      '</b> is on. Reel it in, but never let tension max out.');
+}
+function landFish(){
+  const f = game.fish, kg = game.fishKg;
+  const coins = Math.max(1, Math.round(f.value * (0.6 + kg / f.max)));
+  const first = !save.caught[f.id];
+  if (first) save.caught[f.id] = { count:0, best:0 };
+  save.caught[f.id].count++;
+  save.caught[f.id].best = Math.max(save.caught[f.id].best, kg);
+  save.coins += coins; save.totalCaught++;
+  persist();
+  game.phase = 'idle'; game.fish = null; game.tension = 0; game.power = 0;
+  setAction('Hold to charge cast');
+  say(f.emoji + ' <b>' + f.name + '</b>, ' + kg.toFixed(2) + ' kg — sold for <b>' + coins + ' coins</b>.' +
+      (first ? ' ✨ New species for the log!' : ''));
+  renderLog(); renderShop(); updateHud();
+}
+function loseFish(reason){
+  game.phase = 'idle'; game.fish = null; game.tension = 0; game.power = 0;
+  setAction('Hold to charge cast');
+  say(reason);
+  updateHud();
+}
+function addRipple(x,y,r){ game.ripples.push({ x, y, r:4, max:r, a:0.7 }); }
+
+// ---------- Tick ----------
+let last = performance.now();
+function tick(now){
+  const dt = Math.min(0.05, (now-last)/1000); last = now;
+
+  if (game.phase === 'charging'){
+    game.power += game.powerDir * dt * 95;
+    if (game.power >= 100){ game.power = 100; game.powerDir = -1; }
+    if (game.power <= 0){ game.power = 0; game.powerDir = 1; }
+  }
+  if (game.phase === 'casting'){
+    game.bobber.t += dt * 1.6;
+    if (game.bobber.t >= 1){ game.bobber.t = 1; landBobber(); }
+  }
+  if (game.phase === 'waiting'){
+    if (now >= game.nibbleAt && now < game.biteAt){
+      addRipple(game.bobber.tx + rand(-14,14), game.bobber.ty + rand(-4,4), 18);
+      game.nibbleAt = now + rand(900, 2000);
+    }
+    if (now >= game.biteAt) startBite();
+  }
+  if (game.phase === 'bite' && now > game.biteEnds) missBite();
+
+  if (game.phase === 'fighting'){
+    const f = game.fish;
+    if (!game.surging && now >= game.nextSurge){
+      game.surging = true; game.surgeUntil = now + rand(600, 1300);
+      say('⚠️ It <b>surges</b>! Ease off the reel or the line will snap!');
+    }
+    if (game.surging && now >= game.surgeUntil){
+      game.surging = false; game.nextSurge = now + rand(1400, 3000);
+      say('It tires… reel now, steady and smooth.');
+    }
+    if (game.holding){
+      game.distance -= dt * 4.2 * save.reelRate * (game.surging ? 0.25 : 1);
+      game.tension += dt * save.tensionRate * f.strength * (game.surging ? 46 : 17);
+    } else {
+      game.tension -= dt * 34;
+      if (game.surging) game.distance += dt * 1.6 * f.strength;  // it takes line back
+    }
+    game.tension = clamp(game.tension, 0, save.tensionLimit + 1);
+    if (game.tension >= save.tensionLimit){
+      loseFish('💔 <b>The line snaps!</b> The ' + f.name + ' keeps your hook as a souvenir.');
+    } else if (game.distance <= 0){
+      landFish();
+    }
+  }
+
+  game.ripples = game.ripples.filter(r=>r.a > 0.02);
+  for (const r of game.ripples){ r.r += dt*36; r.a *= Math.pow(0.25, dt); }
+
+  draw(now);
+  updateHud();
+  requestAnimationFrame(tick);
+}
+
+// ---------- Drawing ----------
+function draw(now){
+  const W = canvas.width, H = canvas.height, t = now/1000;
+  // sky
+  const sky = ctx.createLinearGradient(0,0,0,H*0.62);
+  sky.addColorStop(0,'#241b47'); sky.addColorStop(0.55,'#6b3d63'); sky.addColorStop(1,game.spot.tint);
+  ctx.fillStyle = sky; ctx.fillRect(0,0,W,H*0.62);
+  // stars
+  ctx.fillStyle = '#fff6dd';
+  for (const s of game.stars){
+    ctx.globalAlpha = 0.35 + 0.55*Math.abs(Math.sin(t*0.8 + s.tw));
+    ctx.beginPath(); ctx.arc(s.x*W, s.y*H, s.r, 0, 6.29); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // low sun + moon
+  const sun = ctx.createRadialGradient(W*0.72,H*0.56,4,W*0.72,H*0.56,90);
+  sun.addColorStop(0,'rgba(255,214,150,.95)'); sun.addColorStop(1,'rgba(255,160,90,0)');
+  ctx.fillStyle = sun; ctx.beginPath(); ctx.arc(W*0.72,H*0.56,90,0,6.29); ctx.fill();
+  ctx.fillStyle = '#f7ead0'; ctx.beginPath(); ctx.arc(W*0.12,H*0.14,17,0,6.29); ctx.fill();
+  ctx.fillStyle = '#241b47'; ctx.beginPath(); ctx.arc(W*0.12+9,H*0.14-5,14,0,6.29); ctx.fill();
+  // far hills
+  ctx.fillStyle = 'rgba(32,24,58,.85)';
+  ctx.beginPath(); ctx.moveTo(0,H*0.62);
+  for (let x=0;x<=W;x+=40) ctx.lineTo(x, H*0.62 - 26 - 22*Math.sin(x*0.008+2) - 12*Math.sin(x*0.02));
+  ctx.lineTo(W,H*0.62); ctx.closePath(); ctx.fill();
+  // water
+  const water = ctx.createLinearGradient(0,H*0.62,0,H);
+  water.addColorStop(0,'#4a3568'); water.addColorStop(0.35,'#2e2a58'); water.addColorStop(1,'#171433');
+  ctx.fillStyle = water; ctx.fillRect(0,H*0.62,W,H*0.38);
+  // sun glitter path
+  ctx.strokeStyle = 'rgba(255,190,120,.5)'; ctx.lineWidth = 2;
+  for (let i=0;i<26;i++){
+    const y = H*0.64 + i*(H*0.34/26);
+    const w = 12 + i*3.2, cx = W*0.72 + Math.sin(t*1.7+i*1.3)*10;
+    ctx.globalAlpha = 0.16 + 0.3*Math.abs(Math.sin(t*2+i));
+    ctx.beginPath(); ctx.moveTo(cx-w/2,y); ctx.lineTo(cx+w/2,y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // gentle wave lines
+  ctx.strokeStyle = 'rgba(190,220,255,.16)'; ctx.lineWidth = 1.5;
+  for (let row=0;row<5;row++){
+    ctx.beginPath();
+    for (let x=0;x<=W;x+=24){
+      const y = H*(0.68+row*0.065) + Math.sin(x*0.02 + t*1.4 + row)*3;
+      x===0 ? ctx.moveTo(x,y) : ctx.lineTo(x,y);
+    }
+    ctx.stroke();
+  }
+  // dock + angler silhouette
+  ctx.fillStyle = '#140f28';
+  ctx.fillRect(0,H*0.70,W*0.20,10);
+  for (let i=0;i<4;i++) ctx.fillRect(W*0.02+i*W*0.05,H*0.70,8,H*0.16);
+  const ax = W*0.155, ay = H*0.70;
+  ctx.beginPath(); ctx.arc(ax,ay-58,11,0,6.29); ctx.fill();          // head
+  ctx.fillRect(ax-6,ay-48,12,34);                                     // body
+  ctx.fillRect(ax-7,ay-16,6,16); ctx.fillRect(ax+2,ay-16,6,16);       // legs
+  ctx.save(); ctx.translate(ax+4,ay-40); ctx.rotate(-0.5); ctx.fillRect(0,-3,26,6); ctx.restore(); // arm
+  // rod (bends with tension)
+  const bend = game.phase==='fighting' ? clamp(game.tension/save.tensionLimit,0,1)*46 : (game.phase==='charging' ? game.power*0.18 : 6);
+  const rodBase = { x:ax+22, y:ay-52 }, rodTip = { x:ax+118, y:ay-118+bend };
+  ctx.strokeStyle = '#0e0a20'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(rodBase.x,rodBase.y);
+  ctx.quadraticCurveTo(ax+78, ay-128+bend*0.4, rodTip.x, rodTip.y); ctx.stroke();
+
+  // line + bobber / fish
+  let bx = null, by = null;
+  if (game.phase === 'casting'){
+    const p = game.bobber.t, e = 1-Math.pow(1-p,2);
+    bx = game.bobber.x + (game.bobber.tx-game.bobber.x)*e;
+    by = game.bobber.y + (game.bobber.ty-game.bobber.y)*e - Math.sin(p*Math.PI)*130;
+  } else if (['waiting','bite','fighting'].includes(game.phase)){
+    bx = game.bobber.tx; by = game.bobber.ty + Math.sin(t*2.2)*2.5;
+    if (game.phase==='bite') by += 7;                                 // pulled under
+    if (game.phase==='fighting'){
+      const pull = clamp(game.distance/36,0.12,1);
+      bx = rodTip.x + (game.bobber.tx-rodTip.x)*pull + Math.sin(t*7)*7;
+      by = H*0.70 + Math.sin(t*5)*5;
+    }
+  }
+  if (bx !== null){
+    ctx.strokeStyle = 'rgba(255,246,221,.75)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(rodTip.x,rodTip.y);
+    ctx.quadraticCurveTo((rodTip.x+bx)/2, Math.min(rodTip.y,by)+26, bx, by); ctx.stroke();
+    if (game.phase === 'fighting'){
+      ctx.font = '34px serif'; ctx.textAlign = 'center';
+      ctx.fillText(game.fish.emoji, bx, by+8);
+      if (Math.random()<0.35) addRipple(bx+rand(-16,16), by+6, 22);
+    } else {
+      ctx.fillStyle = '#ff5a5a'; ctx.beginPath(); ctx.arc(bx,by,7,Math.PI,0); ctx.fill();
+      ctx.fillStyle = '#fff6dd'; ctx.beginPath(); ctx.arc(bx,by,7,0,Math.PI); ctx.fill();
+    }
+  }
+  // ripples
+  for (const r of game.ripples){
+    ctx.strokeStyle = 'rgba(220,240,255,' + r.a.toFixed(3) + ')'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.ellipse(r.x,r.y,r.r,r.r*0.32,0,0,6.29); ctx.stroke();
+  }
+  // reeds at the near bank
+  ctx.strokeStyle = 'rgba(16,12,34,.9)'; ctx.lineWidth = 3;
+  for (let i=0;i<26;i++){
+    const x = W*0.86 + (i%13)*10, h = 44 + ((i*37)%40);
+    ctx.beginPath(); ctx.moveTo(x,H);
+    ctx.quadraticCurveTo(x+Math.sin(t+i)*4, H-h*0.6, x+Math.sin(t*1.2+i)*8, H-h); ctx.stroke();
+  }
+}
+
+// ---------- Input ----------
+function bindPress(el){
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); el.setPointerCapture && e.pointerId!==undefined && el.setPointerCapture(e.pointerId); pressStart(); });
+  el.addEventListener('pointerup', e=>{ e.preventDefault(); pressEnd(); });
+  el.addEventListener('pointercancel', pressEnd);
+}
+bindPress(els.action);
+bindPress(canvas);
+window.addEventListener('keydown', e=>{
+  if (e.code==='Space' && !e.repeat){ e.preventDefault(); pressStart(); }
+});
+window.addEventListener('keyup', e=>{
+  if (e.code==='Space'){ e.preventDefault(); pressEnd(); }
+});
+$('resetBtn').addEventListener('click', ()=>{
+  if (!confirm('Reset coins, collection log and upgrades?')) return;
+  save = freshSave(); persist(); renderLog(); renderShop(); updateHud();
+  say('A fresh evening, an empty creel. Hold to charge your first cast.');
+});
+
+// ---------- Boot ----------
+renderSpots(); renderLog(); renderShop(); updateHud();
+say('Welcome to <b>Duskcreel</b>. Pick a spot, then <b>hold</b> to charge your cast and release to throw.');
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
